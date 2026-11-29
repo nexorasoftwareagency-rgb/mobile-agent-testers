@@ -488,7 +488,11 @@ jobs:
   web:
     needs: plan
     if: needs.plan.outputs.web != '[]'
-    runs-on: ubuntu-latest
+    # Pinned, not "latest": ubuntu-latest is now ubuntu-26.04, and Playwright
+    # 1.58 has no dependency recipe for it, so `playwright install --with-deps`
+    # aborts before the agent starts ("Cannot install dependencies for
+    # ubuntu26.04-x64 with Playwright 1.58.0!") and every web job fails.
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
