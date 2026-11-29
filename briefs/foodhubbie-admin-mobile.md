@@ -49,6 +49,9 @@ the last row, a sticky header overlapping the first row of a list.
 
 ## Two things on the screen that are NOT bugs
 
+- The dashboard is **English-only by design** (it is built for restaurants in
+  India). "There is no French/German translation" is **not** a finding. Report
+  a translation issue only if a label is broken, garbled or mixed-script.
 - A dark bar at the very bottom says **"Demo mode - Exit demo"**. It is the
   sandbox's own banner. **Never tap "Exit demo"** - it signs you out and ends
   the test. If it covers something, that IS worth reporting (say what it

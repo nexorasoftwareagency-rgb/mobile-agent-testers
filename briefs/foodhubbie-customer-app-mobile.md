@@ -40,6 +40,9 @@ Walk it end to end:
 
 ## Two things on the screen that are NOT bugs
 
+- The app is **English-only by design** (it is built for restaurants in India).
+  "There is no French/German translation" is **not** a finding. Report a
+  translation issue only if a label is broken, garbled or mixed-script.
 - A small card may appear offering **"Update app"** with a "Later" button. It
   is intentional. Do not tap it and do not report it as a defect.
 - If the app shows **"Connection trouble - Tap to retry"**, that IS a finding:
