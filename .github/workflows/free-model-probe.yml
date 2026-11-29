@@ -1,122 +1,94 @@
-name: Free-model probe
-# Read-only probe: can a FREE OpenRouter model drive the harness's tool loop
-# through the Anthropic-compatible path the harness uses (/v1/messages)?
-# The agent reads a screenshot, calls a tool, gets a tool_result back and must
-# then answer in plain text. A model that only ever emits tool_use is useless.
-# The key stays in the Actions secret store; only results are printed.
+name: Free model probe
+
+# Which OpenRouter FREE (`:free`) models can actually drive the agent?
+#
+# The account has no credit, so the credit-billed models die mid-session with
+# HTTP 402. OpenRouter's free variants cost nothing, but they have a daily
+# request quota (50/day without credits) and not all of them can read a
+# screenshot or call a tool - and the agent needs BOTH (the screen is an
+# image, and every action is a tool call).
+#
+# This workflow asks the provider, once per candidate:
+#   1. a real VISION request (a valid PNG built in Python, not a broken
+#      base64 blob) - "what colour is this image?"
+#   2. a real TOOL request (a `get_weather` tool schema + a tool_use stop)
+# and prints http + the answer for each, so the dispatch can pick a winner
+# without burning a full agent session on a model that cannot see or act.
+
 on:
   workflow_dispatch:
-permissions:
-  contents: read
+
 jobs:
   probe:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - name: Tools
-        run: python3 -m pip install -q pillow
-      - name: Build a screenshot-like test image
-        run: |
-          python3 - <<'PY'
-          from PIL import Image, ImageDraw
-          img = Image.new('RGB', (375, 667), '#f8fafc')
-          d = ImageDraw.Draw(img)
-          d.rectangle([0, 0, 375, 60], fill='#0f172a')
-          d.text((14, 24), "Demo Dashboard", fill='#ffffff')
-          d.rectangle([12, 80, 171, 190], fill='#ffffff', outline='#cbd5e1')
-          d.text((24, 100), "REVENUE", fill='#64748b')
-          d.text((24, 124), "3,086.48", fill='#0f172a')
-          d.rectangle([192, 80, 351, 190], fill='#ffffff', outline='#cbd5e1')
-          d.text((204, 100), "ACTIVE ORDERS", fill='#64748b')
-          d.text((204, 124), "12", fill='#0f172a')
-          d.rectangle([0, 602, 375, 667], fill='#ffffff', outline='#cbd5e1')
-          d.text((20, 628), "Dashboard  Orders  Kitchen  Walk-in", fill='#334155')
-          img.save('/tmp/shot.png')
-          print('image written')
-          PY
-      - name: Account credits (what can actually be paid for)
+      - name: Probe the free vision models
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
         run: |
-          curl -s -w "\ncredits http=%{http_code}\n" https://openrouter.ai/api/v1/credits \
-            -H "Authorization: Bearer $LLM_API_KEY" | head -c 1200
-          echo
-      - name: Multi-turn tool loop per candidate
-        env:
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-        run: |
-          B64=$(base64 -w0 /tmp/shot.png)
-          for M in openrouter/auto openrouter/auto-code openrouter/auto-beta \
-                   particle-ai/particle-1:free nvidia/nemotron-3.5-super-vl:free \
-                   nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free \
-                   google/gemma-4-31b-it:free inclusionai/lingsante-3.1-air-vl; do
-            echo "===== $M ====="
-            python3 - "$M" "$B64" <<'PY' > /tmp/req.json
-          import json, sys
-          model, b64 = sys.argv[1], sys.argv[2]
-          json.dump({
-            "model": model,
-            "max_tokens": 800,
-            "tools": [{"name": "click", "description": "Click at x,y on the phone screen",
-                       "input_schema": {"type": "object",
-                                        "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
-                                        "required": ["x", "y"]}}],
-            "messages": [{"role": "user", "content": [
-                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64}},
-                {"type": "text", "text": "Tap the ACTIVE ORDERS card. Call the click tool with its centre, then after the tool replies, tell me the exact revenue number shown on screen."}]}]
-          }, sys.stdout)
+          cat > /tmp/probe.py <<'PY'
+          import base64, json, os, struct, subprocess, zlib
+
+          MODELS = [
+              "google/gemma-4-31b-it:free",
+              "google/gemma-4-26b-a4b-it:free",
+              "nvidia/nemotron-3.5-super-vl:free",
+              "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+              "particle-ai/particle-1:free",
+          ]
+
+          def chunk(tag, data):
+              return (struct.pack(">I", len(data)) + tag + data
+                      + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff))
+
+          # a valid 2x2 RED png
+          raw = b"\x00\xff\x00\x00" * 2
+          png = (b"\x89PNG\r\n\x1a\n"
+                 + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0))
+                 + chunk(b"IDAT", zlib.compress(raw))
+                 + chunk(b"IEND", b""))
+
+          def ask(model, body):
+              body = dict(body)
+              body["model"] = model
+              body["max_tokens"] = 120
+              open("/tmp/body.json", "w").write(json.dumps(body))
+              out = subprocess.run(["curl", "-s", "-o", "/tmp/out.json", "-w", "%{http_code}",
+                    "-X", "POST", "https://openrouter.ai/api/v1/messages",
+                    "-H", "Authorization: Bearer " + os.environ["LLM_API_KEY"],
+                    "-H", "Content-Type: application/json",
+                    "-d", "@/tmp/body.json"], capture_output=True, text=True).stdout
+              try:
+                  data = json.load(open("/tmp/out.json"))
+              except Exception:
+                  data = {}
+              return out, data
+
+          for m in MODELS:
+              # 1. vision
+              code, data = ask(m, {"messages": [{"role": "user", "content": [
+                  {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                              "data": base64.b64encode(png).decode()}},
+                  {"type": "text", "text": "What colour is this image? One word."}]}]})
+              text = ""
+              try:
+                  text = "".join(c.get("text", "") for c in data.get("content", []))
+              except Exception:
+                  pass
+              err = (data.get("error") or {}).get("message", "")
+              print(f"VISION {m} http={code} answer={text.strip()[:60]!r} err={err[:120]!r}")
+              if code != "200":
+                  continue
+              # 2. tool use
+              code2, data2 = ask(m, {
+                  "tools": [{"name": "get_weather", "description": "Get the weather",
+                             "input_schema": {"type": "object",
+                                              "properties": {"city": {"type": "string"}},
+                                              "required": ["city"]}}],
+                  "messages": [{"role": "user", "content": "What is the weather in Mumbai? Use the tool."}]})
+              types = [c.get("type") for c in data2.get("content", [])]
+              err2 = (data2.get("error") or {}).get("message", "")
+              print(f"TOOL   {m} http={code2} blocks={types} err={err2[:120]!r}")
           PY
-            curl -s -o /tmp/t1.json -w "turn1 http=%{http_code}\n" -X POST https://openrouter.ai/api/v1/messages \
-              -H "Authorization: Bearer $LLM_API_KEY" -H "Content-Type: application/json" \
-              --data-binary @/tmp/req.json
-            python3 - <<'PY'
-          import json
-          try:
-              j = json.load(open('/tmp/t1.json'))
-          except Exception as e:
-              print('  parse-error', e); raise SystemExit
-          if j.get('error'):
-              print('  ERROR:', json.dumps(j['error'])[:260]); raise SystemExit
-          blocks = j.get('content') or []
-          print('  turn1 blocks:', [b.get('type') for b in blocks], 'stop:', j.get('stop_reason'))
-          print('  turn1 model:', j.get('model'))
-          tu = [b for b in blocks if b.get('type') == 'tool_use']
-          if not tu:
-              print('  NO tool_use -> unusable'); raise SystemExit
-          print('  tool_use:', tu[0].get('name'), json.dumps(tu[0].get('input'))[:100])
-          # feed the tool_result back and demand a final TEXT answer
-          req = json.load(open('/tmp/req.json'))
-          req['messages'].append({"role": "assistant", "content": blocks})
-          req['messages'].append({"role": "user", "content": [
-              {"type": "tool_result", "tool_use_id": tu[0]['id'], "content": "clicked ok"}]})
-          req['tools'] = req['tools']
-          json.dump(req, open('/tmp/req2.json', 'w'))
-          u = j.get('usage') or {}
-          print('  turn1 usage in=%s out=%s' % (u.get('input_tokens'), u.get('output_tokens')))
-          PY
-            if [ -f /tmp/req2.json ]; then
-              curl -s -o /tmp/t2.json -w "turn2 http=%{http_code}\n" -X POST https://openrouter.ai/api/v1/messages \
-                -H "Authorization: Bearer $LLM_API_KEY" -H "Content-Type: application/json" \
-                --data-binary @/tmp/req2.json
-              python3 - <<'PY'
-          import json
-          try:
-              j = json.load(open('/tmp/t2.json'))
-          except Exception as e:
-              print('  parse-error', e); raise SystemExit
-          if j.get('error'):
-              print('  T2 ERROR:', json.dumps(j['error'])[:260]); raise SystemExit
-          blocks = j.get('content') or []
-          print('  turn2 blocks:', [b.get('type') for b in blocks], 'stop:', j.get('stop_reason'))
-          print('  turn2 model:', j.get('model'))
-          for b in blocks:
-              if b.get('type') == 'text':
-                  print('  FINAL TEXT:', (b.get('text') or '')[:200].replace('\n', ' '))
-          u = j.get('usage') or {}
-          print('  turn2 usage in=%s out=%s' % (u.get('input_tokens'), u.get('output_tokens')))
-          PY
-            else
-              echo "  (no turn2 - model never called the tool)"
-            fi
-            rm -f /tmp/req2.json
-            echo
-          done
+          python3 /tmp/probe.py
