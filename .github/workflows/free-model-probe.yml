@@ -1,7 +1,8 @@
 name: Free-model probe
 # Read-only probe: which OpenRouter models can be reached with THIS key, which
-# of them are free, and can any of them actually READ A SCREENSHOT through the
-# Anthropic-compatible path the harness uses (/v1/messages)?
+# of them are free, can any of them actually READ A SCREENSHOT through the
+# Anthropic-compatible path the harness uses (/v1/messages), and can they call
+# TOOLS (the agent drives the browser through tool_use)?
 # The key stays in the Actions secret store; only results are printed.
 on:
   workflow_dispatch:
@@ -32,57 +33,60 @@ jobs:
           img.save('/tmp/shot.png')
           print('image written')
           PY
-      - name: List free + vision models
+      - name: Free vision models that support tools
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
         run: |
           curl -s -H "Authorization: Bearer $LLM_API_KEY" https://openrouter.ai/api/v1/models > /tmp/models.json
-          python3 - <<'PY'
-          import json
-          d = json.load(open('/tmp/models.json'))
-          free, cheap = [], []
-          for m in d.get('data', []):
-              arch = m.get('architecture') or {}
-              if 'image' not in (arch.get('input_modalities') or []):
-                  continue
-              pr = m.get('pricing') or {}
-              out = float(pr.get('completion') or 0); inp = float(pr.get('prompt') or 0)
-              row = (m['id'], inp, out)
-              if m['id'].endswith(':free'):
-                  free.append(row)
-              elif out <= 1e-6 and inp <= 1e-6:
-                  free.append(row)
-              elif out <= 0.0000005:
-                  cheap.append(row)
-          print('FREE vision models:', len(free))
-          for r in free[:25]: print('  ', r[0], 'in$', r[1], 'out$', r[2])
-          print('near-free vision models:', len(cheap))
-          for r in cheap[:10]: print('  ', r[0], 'in$', r[1], 'out$', r[2])
-          # also: what does the harness's model cost per 1M output tokens
-          for m in d.get('data', []):
-              if m['id'] == 'anthropic/claude-sonnet-4.5':
-                  print('harness model pricing:', m.get('pricing'))
-          PY
-      - name: Vision test (Anthropic path) per candidate
-        env:
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-        run: |
           python3 - <<'PY' > /tmp/cands.txt
           import json
           d = json.load(open('/tmp/models.json'))
-          out = []
+          rows = []
           for m in d.get('data', []):
               arch = m.get('architecture') or {}
-              if 'image' not in (arch.get('input_modalities') or []): continue
               pr = m.get('pricing') or {}
-              if float(pr.get('completion') or 1) <= 1e-6: out.append(m['id'])
-          print('\n'.join(out[:8]))
+              if 'image' not in (arch.get('input_modalities') or []): continue
+              if float(pr.get('completion') or 1) > 0 and float(pr.get('prompt') or 1) > 0: continue
+              params = m.get('supported_parameters') or []
+              ctx = m.get('context_length') or 0
+              rows.append((('tools' in params), ctx, m['id'], m.get('name')))
+          rows.sort(key=lambda r: (not r[0], -r[1]))
+          print('free vision models:', len(rows))
+          for tools, ctx, mid, name in rows[:30]:
+              print('  tools=%-5s ctx=%-9s %s   (%s)' % (tools, ctx, mid, name))
+          with open('/tmp/cands.txt','w') as f:
+              for tools, ctx, mid, name in rows[:30]:
+                  f.write(mid + '\n')
           PY
+          cat /tmp/cands.txt | head -30
+      - name: Vision + tool_use test per candidate
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
           B64=$(base64 -w0 /tmp/shot.png)
-          for M in $(cat /tmp/cands.txt); do
+          for M in $(cat /tmp/cands.txt | head -12); do
             echo "===== $M ====="
             curl -s -o /tmp/o.json -w "anthropic-path http=%{http_code}\n" -X POST https://openrouter.ai/api/v1/messages \
               -H "Authorization: Bearer $LLM_API_KEY" -H "Content-Type: application/json" \
-              -d "{\"model\":\"$M\",\"max_tokens\":300,\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"$B64\"}},{\"type\":\"text\",\"text\":\"List the exact labels you can read in this screenshot. If you cannot see the image, say NO IMAGE.\"}]}]}"
-            head -c 420 /tmp/o.json; echo; echo
+              -d "{\"model\":\"$M\",\"max_tokens\":1000,\"tools\":[{\"name\":\"click\",\"description\":\"Click at x,y on the phone screen\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\"}},\"required\":[\"x\",\"y\"]}}],\"tool_choice\":{\"type\":\"tool\",\"name\":\"click\"},\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"$B64\"}},{\"type\":\"text\",\"text\":\"Tap the ACTIVE ORDERS card. Call the click tool with its centre.\"}]}]}"
+            python3 - <<'PY'
+          import json
+          try:
+              j = json.load(open('/tmp/o.json'))
+          except Exception as e:
+              print('  parse-error', e); raise SystemExit
+          if j.get('error'):
+              print('  ERROR:', json.dumps(j['error'])[:220]); raise SystemExit
+          blocks = j.get('content') or []
+          kinds = [b.get('type') for b in blocks]
+          print('  blocks:', kinds, 'stop:', j.get('stop_reason'))
+          for b in blocks:
+              if b.get('type') == 'tool_use':
+                  print('  TOOL_USE:', b.get('name'), json.dumps(b.get('input'))[:120])
+              if b.get('type') == 'text':
+                  print('  TEXT:', (b.get('text') or '')[:160].replace('\n',' '))
+          u = j.get('usage') or {}
+          print('  usage in=%s out=%s' % (u.get('input_tokens'), u.get('output_tokens')))
+          PY
+            echo
           done
