@@ -39,13 +39,23 @@ jobs:
           print('image bytes:', os.path.getsize('/tmp/shot.png'))
           PY
 
+      - name: Account credits (what can actually be paid for)
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          curl -s -w "\ncredits http=%{http_code}\n" https://openrouter.ai/api/v1/credits \
+            -H "Authorization: Bearer $LLM_API_KEY" | head -c 1200
+          echo
+
       - name: One BIG request per candidate
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
         run: |
           B64=$(base64 -w0 /tmp/shot.png)
-          for M in openrouter/auto inclusionai/lingsante-3.1-air-vl \
-                   deepseek/deepseek-v4.1-flash-1017 openai/gpt-6.2-sol; do
+          for M in openrouter/free google/gemma-4-26b-a4b-it:free google/gemma-4-31b-it:free \
+                   particle-ai/particle-1:free nvidia/nemotron-3.5-super-vl:free \
+                   nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free \
+                   inclusionai/ling-3.0-flash-vl thinkingmachines/inkling-2-mini; do
             echo "===== $M ====="
             python3 - "$M" "$B64" <<'PY' > /tmp/req.json
           import json, sys
