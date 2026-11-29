@@ -1,0 +1,42 @@
+name: Credit check
+# Read-only diagnostics for the OpenRouter key: prints the BALANCE (never the
+# key) and proves whether a small request still works. The key itself stays
+# in the Actions secret store.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  credits:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Balance
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          curl -s -H "Authorization: Bearer $LLM_API_KEY" https://openrouter.ai/api/v1/credits \
+            | python3 -c "import json,sys; d=json.load(sys.stdin); print(json.dumps(d, indent=1))"
+      - name: Minimal request (max_tokens 64)
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          curl -s -o /tmp/r64.json -w "http=%{http_code}\n" -X POST https://openrouter.ai/api/v1/messages \
+            -H "Authorization: Bearer $LLM_API_KEY" -H "Content-Type: application/json" \
+            -d '{"model":"anthropic/claude-sonnet-4.5","max_tokens":64,"messages":[{"role":"user","content":"ping"}]}'
+          head -c 300 /tmp/r64.json; echo
+      - name: Sonnet with max_tokens 4096
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          curl -s -o /tmp/r4096.json -w "http=%{http_code}\n" -X POST https://openrouter.ai/api/v1/messages \
+            -H "Authorization: Bearer $LLM_API_KEY" -H "Content-Type: application/json" \
+            -d '{"model":"anthropic/claude-sonnet-4.5","max_tokens":4096,"messages":[{"role":"user","content":"ping"}]}'
+          head -c 300 /tmp/r4096.json; echo
+      - name: Haiku with max_tokens 32000
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          curl -s -o /tmp/rh.json -w "http=%{http_code}\n" -X POST https://openrouter.ai/api/v1/messages \
+            -H "Authorization: Bearer $LLM_API_KEY" -H "Content-Type: application/json" \
+            -d '{"model":"anthropic/claude-3.5-haiku","max_tokens":32000,"messages":[{"role":"user","content":"ping"}]}'
+          head -c 300 /tmp/rh.json; echo
