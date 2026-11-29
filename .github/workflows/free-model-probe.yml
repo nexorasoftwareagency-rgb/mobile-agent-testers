@@ -33,6 +33,13 @@ jobs:
           img.save('/tmp/shot.png')
           print('image written')
           PY
+      - name: Account credits (what can actually be paid for)
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          curl -s -w "\ncredits http=%{http_code}\n" https://openrouter.ai/api/v1/credits \
+            -H "Authorization: Bearer $LLM_API_KEY" | head -c 1200
+          echo
       - name: Multi-turn tool loop per candidate
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
@@ -71,6 +78,7 @@ jobs:
               print('  ERROR:', json.dumps(j['error'])[:260]); raise SystemExit
           blocks = j.get('content') or []
           print('  turn1 blocks:', [b.get('type') for b in blocks], 'stop:', j.get('stop_reason'))
+          print('  turn1 model:', j.get('model'))
           tu = [b for b in blocks if b.get('type') == 'tool_use']
           if not tu:
               print('  NO tool_use -> unusable'); raise SystemExit
@@ -99,6 +107,7 @@ jobs:
               print('  T2 ERROR:', json.dumps(j['error'])[:260]); raise SystemExit
           blocks = j.get('content') or []
           print('  turn2 blocks:', [b.get('type') for b in blocks], 'stop:', j.get('stop_reason'))
+          print('  turn2 model:', j.get('model'))
           for b in blocks:
               if b.get('type') == 'text':
                   print('  FINAL TEXT:', (b.get('text') or '')[:200].replace('\n', ' '))
