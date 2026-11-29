@@ -549,7 +549,7 @@ jobs:
           # turn, so a wandering session is what runs the credit out. The brief
           # also tells the agent to write the report as soon as it has covered
           # the mission. Raise this when the account has credit.
-          MAX_TURNS: "45"
+          MAX_TURNS: ${{ vars.MAX_TURNS || '45' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/web/run_agent.sh

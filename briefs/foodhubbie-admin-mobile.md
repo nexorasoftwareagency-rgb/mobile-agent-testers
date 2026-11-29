@@ -73,8 +73,11 @@ the last row, a sticky header overlapping the first row of a list.
 
 ## What to check on every screen
 
-- Tap targets: can your finger hit the control? (the brief's accessibility
-  check prints controls under 44x44 - report them with the screen name)
+- Tap targets: can your finger hit the control? The **accessibility check** that
+  `screen.py` prints after every screenshot lists the controls whose smaller
+  side is under **24 CSS px** (the WCAG 2.5.8 minimum) and the controls with no
+  name - report those, with the screen name. Judge anything between 24 and
+  44 px by eye on the screenshot (a 30 px row is still hard to hit).
 - Text: anything under ~12 CSS pixels, or clipped by an ellipsis?
 - The bottom navigation and any floating action bar: do they cover content
   that matters?
