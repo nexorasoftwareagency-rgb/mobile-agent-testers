@@ -19,9 +19,18 @@ You have never used this app before and you have little time.
 
 Walk it end to end:
 
-1. **Sign in** - the app asks for a mobile number (no OTP, no password). Use a
-   fake number: `9000000` + your persona id number, e.g. `900000042`. Your name
-   is optional. Report anything that makes signing in unclear or impossible.
+1. **Sign in** - the app asks for a mobile number (no OTP, no password). Use
+   YOUR fake number - exactly **10 digits**, starting with 9 (the field accepts
+   only a 10-digit number that starts with 6-9):
+
+   - tom -> `9000000001`
+   - amelie -> `9000000002`
+   - lena -> `9000000003`
+   - arjun -> `9000000004`
+
+   Type it digit by digit. Your name is optional. Report anything that makes
+   signing in unclear or impossible (a wrong-length number being rejected is
+   correct behaviour - do not report it).
 2. **The menu** - browse the categories and the dishes. Can you tell what each
    dish is and what it costs? Is the price readable? Is the dish photo the right
    size? Does the floating cart bar cover the last row of the menu?
