@@ -1,8 +1,8 @@
 name: Free-model probe
-# Read-only probe: which OpenRouter models can be reached with THIS key, which
-# of them are free, can any of them actually READ A SCREENSHOT through the
-# Anthropic-compatible path the harness uses (/v1/messages), and can they call
-# TOOLS (the agent drives the browser through tool_use)?
+# Read-only probe: can a FREE OpenRouter model drive the harness's tool loop
+# through the Anthropic-compatible path the harness uses (/v1/messages)?
+# The agent reads a screenshot, calls a tool, gets a tool_result back and must
+# then answer in plain text. A model that only ever emits tool_use is useless.
 # The key stays in the Actions secret store; only results are printed.
 on:
   workflow_dispatch:
@@ -33,60 +33,81 @@ jobs:
           img.save('/tmp/shot.png')
           print('image written')
           PY
-      - name: Free vision models that support tools
-        env:
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-        run: |
-          curl -s -H "Authorization: Bearer $LLM_API_KEY" https://openrouter.ai/api/v1/models > /tmp/models.json
-          python3 - <<'PY' > /tmp/cands.txt
-          import json
-          d = json.load(open('/tmp/models.json'))
-          rows = []
-          for m in d.get('data', []):
-              arch = m.get('architecture') or {}
-              pr = m.get('pricing') or {}
-              if 'image' not in (arch.get('input_modalities') or []): continue
-              if float(pr.get('completion') or 1) > 0 and float(pr.get('prompt') or 1) > 0: continue
-              params = m.get('supported_parameters') or []
-              ctx = m.get('context_length') or 0
-              rows.append((('tools' in params), ctx, m['id'], m.get('name')))
-          rows.sort(key=lambda r: (not r[0], -r[1]))
-          print('free vision models:', len(rows))
-          for tools, ctx, mid, name in rows[:30]:
-              print('  tools=%-5s ctx=%-9s %s   (%s)' % (tools, ctx, mid, name))
-          with open('/tmp/cands.txt','w') as f:
-              for tools, ctx, mid, name in rows[:30]:
-                  f.write(mid + '\n')
-          PY
-          cat /tmp/cands.txt | head -30
-      - name: Vision + tool_use test per candidate
+      - name: Multi-turn tool loop per candidate
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
         run: |
           B64=$(base64 -w0 /tmp/shot.png)
-          for M in $(cat /tmp/cands.txt | head -12); do
+          for M in openrouter/auto openrouter/auto-code openrouter/auto-beta \
+                   particle-ai/particle-1:free nvidia/nemotron-3.5-super-vl:free \
+                   nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free \
+                   google/gemma-4-31b-it:free inclusionai/lingsante-3.1-air-vl; do
             echo "===== $M ====="
-            curl -s -o /tmp/o.json -w "anthropic-path http=%{http_code}\n" -X POST https://openrouter.ai/api/v1/messages \
+            python3 - "$M" "$B64" <<'PY' > /tmp/req.json
+          import json, sys
+          model, b64 = sys.argv[1], sys.argv[2]
+          json.dump({
+            "model": model,
+            "max_tokens": 800,
+            "tools": [{"name": "click", "description": "Click at x,y on the phone screen",
+                       "input_schema": {"type": "object",
+                                        "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
+                                        "required": ["x", "y"]}}],
+            "messages": [{"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64}},
+                {"type": "text", "text": "Tap the ACTIVE ORDERS card. Call the click tool with its centre, then after the tool replies, tell me the exact revenue number shown on screen."}]}]
+          }, sys.stdout)
+          PY
+            curl -s -o /tmp/t1.json -w "turn1 http=%{http_code}\n" -X POST https://openrouter.ai/api/v1/messages \
               -H "Authorization: Bearer $LLM_API_KEY" -H "Content-Type: application/json" \
-              -d "{\"model\":\"$M\",\"max_tokens\":1000,\"tools\":[{\"name\":\"click\",\"description\":\"Click at x,y on the phone screen\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\"}},\"required\":[\"x\",\"y\"]}}],\"tool_choice\":{\"type\":\"tool\",\"name\":\"click\"},\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"$B64\"}},{\"type\":\"text\",\"text\":\"Tap the ACTIVE ORDERS card. Call the click tool with its centre.\"}]}]}"
+              --data-binary @/tmp/req.json
             python3 - <<'PY'
           import json
           try:
-              j = json.load(open('/tmp/o.json'))
+              j = json.load(open('/tmp/t1.json'))
           except Exception as e:
               print('  parse-error', e); raise SystemExit
           if j.get('error'):
-              print('  ERROR:', json.dumps(j['error'])[:220]); raise SystemExit
+              print('  ERROR:', json.dumps(j['error'])[:260]); raise SystemExit
           blocks = j.get('content') or []
-          kinds = [b.get('type') for b in blocks]
-          print('  blocks:', kinds, 'stop:', j.get('stop_reason'))
-          for b in blocks:
-              if b.get('type') == 'tool_use':
-                  print('  TOOL_USE:', b.get('name'), json.dumps(b.get('input'))[:120])
-              if b.get('type') == 'text':
-                  print('  TEXT:', (b.get('text') or '')[:160].replace('\n',' '))
+          print('  turn1 blocks:', [b.get('type') for b in blocks], 'stop:', j.get('stop_reason'))
+          tu = [b for b in blocks if b.get('type') == 'tool_use']
+          if not tu:
+              print('  NO tool_use -> unusable'); raise SystemExit
+          print('  tool_use:', tu[0].get('name'), json.dumps(tu[0].get('input'))[:100])
+          # feed the tool_result back and demand a final TEXT answer
+          req = json.load(open('/tmp/req.json'))
+          req['messages'].append({"role": "assistant", "content": blocks})
+          req['messages'].append({"role": "user", "content": [
+              {"type": "tool_result", "tool_use_id": tu[0]['id'], "content": "clicked ok"}]})
+          req['tools'] = req['tools']
+          json.dump(req, open('/tmp/req2.json', 'w'))
           u = j.get('usage') or {}
-          print('  usage in=%s out=%s' % (u.get('input_tokens'), u.get('output_tokens')))
+          print('  turn1 usage in=%s out=%s' % (u.get('input_tokens'), u.get('output_tokens')))
           PY
+            if [ -f /tmp/req2.json ]; then
+              curl -s -o /tmp/t2.json -w "turn2 http=%{http_code}\n" -X POST https://openrouter.ai/api/v1/messages \
+                -H "Authorization: Bearer $LLM_API_KEY" -H "Content-Type: application/json" \
+                --data-binary @/tmp/req2.json
+              python3 - <<'PY'
+          import json
+          try:
+              j = json.load(open('/tmp/t2.json'))
+          except Exception as e:
+              print('  parse-error', e); raise SystemExit
+          if j.get('error'):
+              print('  T2 ERROR:', json.dumps(j['error'])[:260]); raise SystemExit
+          blocks = j.get('content') or []
+          print('  turn2 blocks:', [b.get('type') for b in blocks], 'stop:', j.get('stop_reason'))
+          for b in blocks:
+              if b.get('type') == 'text':
+                  print('  FINAL TEXT:', (b.get('text') or '')[:200].replace('\n', ' '))
+          u = j.get('usage') or {}
+          print('  turn2 usage in=%s out=%s' % (u.get('input_tokens'), u.get('output_tokens')))
+          PY
+            else
+              echo "  (no turn2 - model never called the tool)"
+            fi
+            rm -f /tmp/req2.json
             echo
           done
