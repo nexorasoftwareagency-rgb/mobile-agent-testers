@@ -47,6 +47,18 @@ jobs:
       # MAX_OUTPUT_TOKENS <= that number, so this is the number that decides
       # whether a persona can run at all. One request per model, max_tokens
       # 1200 (the harness reservation). 200 = runnable.
+      - name: Affordability ladder for the cheapest model
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          for n in 1200 800 500 300 200 120; do
+            code=$(curl -s -o /tmp/ladder.json -w "%{http_code}" -X POST https://openrouter.ai/api/v1/messages \
+              -H "Authorization: Bearer $LLM_API_KEY" -H "Content-Type: application/json" \
+              -d "{\"model\":\"inclusionai/ling-3.0-flash-vl\",\"max_tokens\":$n,\"messages\":[{\"role\":\"user\",\"content\":\"say ok\"}]}")
+            echo "== max_tokens=$n http=$code"
+            jq -r 'if .error then (.error.message // "error") else "ok" end' /tmp/ladder.json 2>/dev/null | head -c 220
+            echo
+          done
       - name: Affordability probe per candidate model (max_tokens 1200)
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
@@ -66,13 +78,20 @@ jobs:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
         run: |
           python3 - <<'PY'
-          import base64, json, os, subprocess
-          # a 2x2 red PNG
-          png = base64.b64decode(
-            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP8z4AATAxIYBRQAgB8kAv/2fVAAAAAElFTkSuQmCC")
+          import base64, json, os, struct, subprocess, zlib
+          # a real 2x2 red PNG, built here (the hard-coded base64 that used to
+          # be here was not valid base64 and the probe died on the padding)
+          def chunk(tag, data):
+              return (struct.pack(">I", len(data)) + tag + data
+                      + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff))
+          raw = b"\x00\xff\x00\x00" * 2          # 2 rows, filter byte + 2 red pixels
+          png = (b"\x89PNG\r\n\x1a\n"
+                 + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0))
+                 + chunk(b"IDAT", zlib.compress(raw))
+                 + chunk(b"IEND", b""))
           body = {
             "model": "inclusionai/ling-3.0-flash-vl",
-            "max_tokens": 1200,
+            "max_tokens": 800,
             "messages": [{"role": "user", "content": [
                 {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(png).decode()}},
                 {"type": "text", "text": "What colour is this image? One word."}]}],
