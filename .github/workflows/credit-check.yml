@@ -40,3 +40,52 @@ jobs:
             -H "Authorization: Bearer $LLM_API_KEY" -H "Content-Type: application/json" \
             -d '{"model":"anthropic/claude-3.5-haiku","max_tokens":32000,"messages":[{"role":"user","content":"ping"}]}'
           head -c 300 /tmp/rh.json; echo
+      # How many output tokens can the REMAINING balance afford for each
+      # candidate model? A provider that bills by credit refuses a request
+      # whose max_tokens it cannot afford, and it says how many it CAN
+      # afford in the error. The agent has to run with
+      # MAX_OUTPUT_TOKENS <= that number, so this is the number that decides
+      # whether a persona can run at all. One request per model, max_tokens
+      # 1200 (the harness reservation). 200 = runnable.
+      - name: Affordability probe per candidate model (max_tokens 1200)
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          for m in inclusionai/ling-3.0-flash-vl inclusionai/lingsante-3.1-air-vl thinkingmachines/inkling-2-mini deepseek/deepseek-v4.1-flash-1017; do
+            code=$(curl -s -o /tmp/probe.json -w "%{http_code}" -X POST https://openrouter.ai/api/v1/messages \
+              -H "Authorization: Bearer $LLM_API_KEY" -H "Content-Type: application/json" \
+              -d "{\"model\":\"$m\",\"max_tokens\":1200,\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}]}")
+            echo "== $m http=$code"
+            jq -r 'if .error then (.error.message // "error") else ((.content[0].text // "ok") | .[0:120]) end' /tmp/probe.json 2>/dev/null | head -c 400
+            echo
+          done
+      # A vision request is what the agent actually makes (a screenshot).
+      # A text-only 200 does not prove the model can read the screen.
+      - name: Vision probe (screenshot in, max_tokens 1200)
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, subprocess
+          # a 2x2 red PNG
+          png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP8z4AATAxIYBRQAgB8kAv/2fVAAAAAElFTkSuQmCC")
+          body = {
+            "model": "inclusionai/ling-3.0-flash-vl",
+            "max_tokens": 1200,
+            "messages": [{"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(png).decode()}},
+                {"type": "text", "text": "What colour is this image? One word."}]}],
+          }
+          open("/tmp/vision.json", "w").write(json.dumps(body))
+          code = subprocess.run(["curl", "-s", "-o", "/tmp/vision.out", "-w", "%{http_code}",
+              "-X", "POST", "https://openrouter.ai/api/v1/messages",
+              "-H", "Authorization: Bearer " + os.environ["LLM_API_KEY"],
+              "-H", "Content-Type: application/json",
+              "-d", "@/tmp/vision.json"], capture_output=True, text=True).stdout
+          print("http=" + code)
+          print(open("/tmp/vision.out").read()[:400])
+          PY
+        # the key is passed as an argument so it never appears in the log
+        # (the heredoc reads it from the environment inside the step)
+
