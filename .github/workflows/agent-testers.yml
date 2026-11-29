@@ -550,6 +550,11 @@ jobs:
           # also tells the agent to write the report as soon as it has covered
           # the mission. Raise this when the account has credit.
           MAX_TURNS: ${{ vars.MAX_TURNS || '45' }}
+          # The per-request token RESERVATION. A credit-billed provider checks
+          # max_tokens against the remaining balance before every call, so a
+          # nearly-empty account needs this small (a tool call plus a short
+          # thought fits in 1024). Raise it when the account has credit.
+          MAX_OUTPUT_TOKENS: ${{ vars.MAX_OUTPUT_TOKENS || '4000' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/web/run_agent.sh

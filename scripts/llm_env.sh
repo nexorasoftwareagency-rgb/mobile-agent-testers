@@ -29,7 +29,10 @@ if [ -n "${LLM_BASE_URL:-}" ]; then
   # ("You requested up to 32000 tokens, but can only afford 2440" -> HTTP 402).
   # CLAUDE_CODE_MAX_OUTPUT_TOKENS caps what the agent asks for; thinking tokens
   # come out of the same budget, so MAX_THINKING_TOKENS is kept at 0.
-  export CLAUDE_CODE_MAX_OUTPUT_TOKENS="${CLAUDE_CODE_MAX_OUTPUT_TOKENS:-4000}"
+  # The reservation is also what the provider checks against the balance, so a
+  # nearly-empty account needs a SMALL number here: every request reserves
+  # max_tokens up front. MAX_OUTPUT_TOKENS (a repo variable) overrides it.
+  export CLAUDE_CODE_MAX_OUTPUT_TOKENS="${MAX_OUTPUT_TOKENS:-${CLAUDE_CODE_MAX_OUTPUT_TOKENS:-4000}}"
   export MAX_THINKING_TOKENS="${MAX_THINKING_TOKENS:-0}"
   llm_host=${LLM_BASE_URL#*://}; llm_host=${llm_host%%/*}
   echo "Model $MODEL through ${llm_host##*@}"
