@@ -20,6 +20,9 @@ on:
       web_url:
         description: "Address of the site or web app for the web personas (https://...)"
         default: ""
+      max_turns:
+        description: "Max agent turns per web persona (a turn = one model call; a long session costs more because the whole context is re-sent every turn)"
+        default: "400"
       app_dir:
         description: App folder (where package.json is)
         default: demo-app
@@ -545,6 +548,7 @@ jobs:
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          MAX_TURNS: ${{ inputs.max_turns }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/web/run_agent.sh

@@ -77,6 +77,19 @@ Walk it end to end:
 - Dark mode (some personas run dark): is any text hard to read?
 - Empty states and error states: does the screen say what to do next?
 
+## Work fast, then report (the session is short on purpose)
+
+The model that drives you bills **the whole conversation again on every turn**,
+so a long wandering session costs more and can run out of credit before it
+writes the report. Therefore:
+
+- Take **at most ~15 screenshots**. Never re-shoot a screen you already have.
+- One screenshot per screen you check is enough. Move on.
+- If you have placed the order (or hit a wall), **stop exploring and write the
+  report immediately**. A shorter report that exists beats a better one that
+  never gets written.
+- If you are running long, write the report with what you have already seen.
+
 ## Final report
 
 Write `results/<persona>/report.md` and `results/<persona>/findings.json` as
