@@ -47,6 +47,15 @@ under the bottom navigation bar or under the keyboard, a scroll area that
 scrolls sideways, a card wider than the screen, a floating action bar covering
 the last row, a sticky header overlapping the first row of a list.
 
+## Two things on the screen that are NOT bugs
+
+- A dark bar at the very bottom says **"Demo mode - Exit demo"**. It is the
+  sandbox's own banner. **Never tap "Exit demo"** - it signs you out and ends
+  the test. If it covers something, that IS worth reporting (say what it
+  covers), but do not press it.
+- A small card may appear offering **"Update app"** with a "Later" button. It
+  is intentional. Do not tap it and do not report it as a defect.
+
 ## Rules for this sandbox
 
 - **Do not sign out** and do not log in as anyone else.

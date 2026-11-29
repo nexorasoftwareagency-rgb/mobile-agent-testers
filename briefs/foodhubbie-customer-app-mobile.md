@@ -38,6 +38,13 @@ Walk it end to end:
 6. **Order tracking** - after placing, can you see the order and its status?
    Can you go back to it from the Orders tab?
 
+## Two things on the screen that are NOT bugs
+
+- A small card may appear offering **"Update app"** with a "Later" button. It
+  is intentional. Do not tap it and do not report it as a defect.
+- If the app shows **"Connection trouble - Tap to retry"**, that IS a finding:
+  report it with the screen you were on and what you tapped before it appeared.
+
 ## Rules
 
 - Use the fake phone number above. Never a real number.
