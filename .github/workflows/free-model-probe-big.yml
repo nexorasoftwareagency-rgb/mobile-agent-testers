@@ -1,0 +1,115 @@
+name: Free-model probe (BIG payload)
+# The agent's real request is NOT the probe's small one: a 375x667 phone
+# screenshot (~150 KB base64) plus 4000 max output tokens. A model can answer a
+# small request and still be unaffordable for that one, so this probe uses the
+# agent's real payload shape and prints the http code for every candidate.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Tools
+        run: python3 -m pip install -q pillow
+
+      - name: Build a big, realistic phone screenshot
+        run: |
+          python3 - <<'PY'
+          from PIL import Image, ImageDraw
+          # 2x of a 390x844 phone screen, like the agent's own screenshots
+          img = Image.new('RGB', (780, 1688), '#f8fafc')
+          d = ImageDraw.Draw(img)
+          d.rectangle([0, 0, 780, 120], fill='#0f172a')
+          d.text((28, 48), "Demo Dashboard", fill='#ffffff')
+          d.rectangle([24, 160, 342, 380], fill='#ffffff', outline='#cbd5e1')
+          d.text((48, 200), "REVENUE", fill='#64748b')
+          d.text((48, 248), "3,086.48", fill='#0f172a')
+          d.rectangle([384, 160, 702, 380], fill='#ffffff', outline='#cbd5e1')
+          d.text((408, 200), "ACTIVE ORDERS", fill='#64748b')
+          d.text((408, 248), "12", fill='#0f172a')
+          d.rectangle([24, 420, 756, 900], fill='#ffffff', outline='#cbd5e1')
+          for i in range(12):
+              d.text((48, 460 + i * 34), "Order DD-00-001  Rs 451.20  Delivered", fill='#334155')
+          d.rectangle([0, 1570, 780, 1688], fill='#ffffff')
+          d.text((40, 1626), "Dashboard  Orders  Kitchen  Walk-in  Tables  More", fill='#334155')
+          img.save('/tmp/shot.png')
+          import os
+          print('image bytes:', os.path.getsize('/tmp/shot.png'))
+          PY
+
+      - name: One BIG request per candidate
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          B64=$(base64 -w0 /tmp/shot.png)
+          for M in openrouter/auto inclusionai/lingsante-3.1-air-vl \
+                   deepseek/deepseek-v4.1-flash-1017 openai/gpt-6.2-sol; do
+            echo "===== $M ====="
+            python3 - "$M" "$B64" <<'PY' > /tmp/req.json
+          import json, sys
+          model, b64 = sys.argv[1], sys.argv[2]
+          json.dump({
+            "model": model,
+            "max_tokens": 4000,
+            "tools": [{"name": "click", "description": "Click at x,y on the phone screen",
+                       "input_schema": {"type": "object",
+                                        "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
+                                        "required": ["x", "y"]}}],
+            "messages": [{"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64}},
+                {"type": "text", "text": "Tap the ACTIVE ORDERS card. Call the click tool with its centre, then after the tool replies, describe in three sentences what you see on this phone screen: the revenue number, the active order count, and the bottom navigation labels. Name the labels exactly."}]}]
+          }, sys.stdout)
+          PY
+            curl -s -o /tmp/t1.json -w "turn1 http=%{http_code}\n" -X POST https://openrouter.ai/api/v1/messages \
+              -H "Authorization: Bearer $LLM_API_KEY" -H "Content-Type: application/json" \
+              --data-binary @/tmp/req.json
+            python3 - <<'PY'
+          import json
+          try:
+              j = json.load(open('/tmp/t1.json'))
+          except Exception as e:
+              print('  parse-error', e); raise SystemExit
+          if j.get('error'):
+              print('  ERROR:', json.dumps(j['error'])[:300]); raise SystemExit
+          print('  model served:', j.get('model'))
+          u = j.get('usage') or {}
+          print('  usage in=%s out=%s' % (u.get('input_tokens'), u.get('output_tokens')))
+          blocks = j.get('content') or []
+          print('  blocks:', [b.get('type') for b in blocks], 'stop:', j.get('stop_reason'))
+          tu = [b for b in blocks if b.get('type') == 'tool_use']
+          if not tu:
+              print('  NO tool_use -> unusable'); raise SystemExit
+          print('  tool_use:', tu[0].get('name'), json.dumps(tu[0].get('input'))[:120])
+          req = json.load(open('/tmp/req.json'))
+          req['messages'].append({"role": "assistant", "content": blocks})
+          req['messages'].append({"role": "user", "content": [
+              {"type": "tool_result", "tool_use_id": tu[0]['id'], "content": "clicked ok"}]})
+          json.dump(req, open('/tmp/req2.json', 'w'))
+          PY
+            if [ -f /tmp/req2.json ]; then
+              curl -s -o /tmp/t2.json -w "turn2 http=%{http_code}\n" -X POST https://openrouter.ai/api/v1/messages \
+                -H "Authorization: Bearer $LLM_API_KEY" -H "Content-Type: application/json" \
+                --data-binary @/tmp/req2.json
+              python3 - <<'PY'
+          import json
+          try:
+              j = json.load(open('/tmp/t2.json'))
+          except Exception as e:
+              print('  parse-error', e); raise SystemExit
+          if j.get('error'):
+              print('  T2 ERROR:', json.dumps(j['error'])[:300]); raise SystemExit
+          print('  model served:', j.get('model'))
+          for b in (j.get('content') or []):
+              if b.get('type') == 'text':
+                  print('  FINAL TEXT:', (b.get('text') or '')[:600].replace('\n', ' '))
+          u = j.get('usage') or {}
+          print('  usage in=%s out=%s' % (u.get('input_tokens'), u.get('output_tokens')))
+          PY
+            else
+              echo "  (no turn2 - model never called the tool)"
+            fi
+            rm -f /tmp/req2.json
+            echo
+          done
