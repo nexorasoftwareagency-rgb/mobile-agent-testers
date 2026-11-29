@@ -88,6 +88,12 @@ writes the report. Therefore:
 
 - Take **at most ~15 screenshots**. Never re-shoot a screen you already have.
 - One screenshot per screen you check is enough. Move on.
+- **Write the two files with the Write tool** - `results/<persona>/report.md`
+  and `results/<persona>/findings.json`. The Edit tool cannot CREATE a file,
+  so if you only Edit you end the session with no report at all.
+- Do not run any other shell command. Only the scripts named in this brief work
+  (`screen.py`, `gesture.sh`, `type.py`). Every other command is blocked, and
+  a blocked command still costs you a turn.
 - **Write the report EARLY, and write it again at the end.** After your third
   screenshot, write `results/<persona>/report.md` and
   `results/<persona>/findings.json` with what you have seen so far - short is
