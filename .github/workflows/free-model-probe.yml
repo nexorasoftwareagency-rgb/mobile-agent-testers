@@ -3,17 +3,16 @@ name: Free model probe
 # Which OpenRouter FREE (`:free`) models can actually drive the agent?
 #
 # The account has no credit, so the credit-billed models die mid-session with
-# HTTP 402. OpenRouter's free variants cost nothing, but they have a daily
+# HTTP 402. OpenRouter's free variants cost nothing, but they share a daily
 # request quota (50/day without credits) and not all of them can read a
 # screenshot or call a tool - and the agent needs BOTH (the screen is an
 # image, and every action is a tool call).
 #
-# This workflow asks the provider, once per candidate:
-#   1. a real VISION request (a valid PNG built in Python, not a broken
-#      base64 blob) - "what colour is this image?"
-#   2. a real TOOL request (a `get_weather` tool schema + a tool_use stop)
-# and prints http + the answer for each, so the dispatch can pick a winner
-# without burning a full agent session on a model that cannot see or act.
+# ONE request per candidate: it carries a real PNG (built in node, not a
+# broken base64 blob) AND a tool schema, and it prints
+#   PROBE <model> http=<code> kinds=[...] text=...
+# so the dispatch can pick a winner without burning a whole agent session on a
+# model that cannot see or act. 5 requests total.
 
 on:
   workflow_dispatch:
@@ -27,68 +26,63 @@ jobs:
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
         run: |
-          cat > /tmp/probe.py <<'PY'
-          import base64, json, os, struct, subprocess, zlib
+          cat > /tmp/probe.mjs <<'JS'
+          import zlib from 'node:zlib';
 
-          MODELS = [
-              "google/gemma-4-31b-it:free",
-              "google/gemma-4-26b-a4b-it:free",
-              "nvidia/nemotron-3.5-super-vl:free",
-              "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-              "particle-ai/particle-1:free",
-          ]
+          const MODELS = [
+            'google/gemma-4-31b-it:free',
+            'google/gemma-4-26b-a4b-it:free',
+            'nvidia/nemotron-3.5-super-vl:free',
+            'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+            'particle-ai/particle-1:free',
+          ];
 
-          def chunk(tag, data):
-              return (struct.pack(">I", len(data)) + tag + data
-                      + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff))
+          function crc32(buf) {
+            let c, crc = 0xffffffff;
+            for (let n = 0; n < buf.length; n++) {
+              c = (crc ^ buf[n]) & 0xff;
+              for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+              crc = c ^ (crc >>> 8);
+            }
+            return (crc ^ 0xffffffff) >>> 0;
+          }
+          function chunk(tag, data) {
+            const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+            const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([Buffer.from(tag), data])));
+            return Buffer.concat([len, Buffer.from(tag), data, crc]);
+          }
+          const raw = Buffer.from([0, 255, 0, 0, 0, 255, 0, 0]);
+          const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(2, 0); ihdr.writeUInt32BE(2, 4);
+          ihdr[8] = 8; ihdr[9] = 2;
+          const png = Buffer.concat([
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+            chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
+          ]);
 
-          # a valid 2x2 RED png
-          raw = b"\x00\xff\x00\x00" * 2
-          png = (b"\x89PNG\r\n\x1a\n"
-                 + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0))
-                 + chunk(b"IDAT", zlib.compress(raw))
-                 + chunk(b"IEND", b""))
+          const body = {
+            max_tokens: 200,
+            tools: [{ name: 'get_weather', description: 'Get the weather for a city',
+                      input_schema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] } }],
+            messages: [{ role: 'user', content: [
+              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: png.toString('base64') } },
+              { type: 'text', text: 'What colour is this image? One word. Then call get_weather for Mumbai.' }] }],
+          };
 
-          def ask(model, body):
-              body = dict(body)
-              body["model"] = model
-              body["max_tokens"] = 120
-              open("/tmp/body.json", "w").write(json.dumps(body))
-              out = subprocess.run(["curl", "-s", "-o", "/tmp/out.json", "-w", "%{http_code}",
-                    "-X", "POST", "https://openrouter.ai/api/v1/messages",
-                    "-H", "Authorization: Bearer " + os.environ["LLM_API_KEY"],
-                    "-H", "Content-Type: application/json",
-                    "-d", "@/tmp/body.json"], capture_output=True, text=True).stdout
-              try:
-                  data = json.load(open("/tmp/out.json"))
-              except Exception:
-                  data = {}
-              return out, data
-
-          for m in MODELS:
-              # 1. vision
-              code, data = ask(m, {"messages": [{"role": "user", "content": [
-                  {"type": "image", "source": {"type": "base64", "media_type": "image/png",
-                                              "data": base64.b64encode(png).decode()}},
-                  {"type": "text", "text": "What colour is this image? One word."}]}]})
-              text = ""
-              try:
-                  text = "".join(c.get("text", "") for c in data.get("content", []))
-              except Exception:
-                  pass
-              err = (data.get("error") or {}).get("message", "")
-              print(f"VISION {m} http={code} answer={text.strip()[:60]!r} err={err[:120]!r}")
-              if code != "200":
-                  continue
-              # 2. tool use
-              code2, data2 = ask(m, {
-                  "tools": [{"name": "get_weather", "description": "Get the weather",
-                             "input_schema": {"type": "object",
-                                              "properties": {"city": {"type": "string"}},
-                                              "required": ["city"]}}],
-                  "messages": [{"role": "user", "content": "What is the weather in Mumbai? Use the tool."}]})
-              types = [c.get("type") for c in data2.get("content", [])]
-              err2 = (data2.get("error") or {}).get("message", "")
-              print(f"TOOL   {m} http={code2} blocks={types} err={err2[:120]!r}")
-          PY
-          python3 /tmp/probe.py
+          for (const model of MODELS) {
+            let code = 0, text = '', kinds = [], err = '';
+            try {
+              const res = await fetch('https://openrouter.ai/api/v1/messages', {
+                method: 'POST',
+                headers: { Authorization: 'Bearer ' + process.env.LLM_API_KEY, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ...body, model }),
+              });
+              code = res.status;
+              const data = await res.json().catch(() => ({}));
+              kinds = (data.content || []).map(b => b.type);
+              text = (data.content || []).map(b => b.text || '').join('').trim();
+              err = (data.error || {}).message || '';
+            } catch (e) { err = e.message; }
+            console.log(`PROBE ${model} http=${code} kinds=${JSON.stringify(kinds)} text=${JSON.stringify(text.slice(0, 60))} err=${JSON.stringify(err.slice(0, 120))}`);
+          }
+          JS
+          node /tmp/probe.mjs
