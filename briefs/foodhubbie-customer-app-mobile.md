@@ -88,6 +88,13 @@ writes the report. Therefore:
 
 - Take **at most ~15 screenshots**. Never re-shoot a screen you already have.
 - One screenshot per screen you check is enough. Move on.
+- **Write the report EARLY, and write it again at the end.** After your third
+  screenshot, write `results/<persona>/report.md` and
+  `results/<persona>/findings.json` with what you have seen so far - short is
+  fine, incomplete is fine. Then keep going and rewrite both files when you
+  are done. **This session can be cut off at any moment** (the credit runs out
+  and the run stops without a warning), and a report that exists after three
+  screenshots is worth far more than a perfect report that never gets written.
 - If you have placed the order (or hit a wall), **stop exploring and write the
   report immediately**. A shorter report that exists beats a better one that
   never gets written.
