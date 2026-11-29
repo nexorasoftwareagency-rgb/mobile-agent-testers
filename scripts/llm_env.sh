@@ -24,6 +24,13 @@ if [ -n "${LLM_BASE_URL:-}" ]; then
     export "$v=$MODEL"
   done
   export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 API_TIMEOUT_MS="${API_TIMEOUT_MS:-600000}"
+  # A provider that bills by credit refuses a request whose max_tokens it cannot
+  # afford, and for an unknown model id Claude Code asks for 32000 output tokens
+  # ("You requested up to 32000 tokens, but can only afford 2440" -> HTTP 402).
+  # CLAUDE_CODE_MAX_OUTPUT_TOKENS caps what the agent asks for; thinking tokens
+  # come out of the same budget, so MAX_THINKING_TOKENS is kept at 0.
+  export CLAUDE_CODE_MAX_OUTPUT_TOKENS="${CLAUDE_CODE_MAX_OUTPUT_TOKENS:-4000}"
+  export MAX_THINKING_TOKENS="${MAX_THINKING_TOKENS:-0}"
   llm_host=${LLM_BASE_URL#*://}; llm_host=${llm_host%%/*}
   echo "Model $MODEL through ${llm_host##*@}"
 fi
