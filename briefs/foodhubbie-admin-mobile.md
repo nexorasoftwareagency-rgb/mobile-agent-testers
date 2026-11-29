@@ -1,0 +1,78 @@
+# Brief: Foodhubbie Admin dashboard on a phone (public demo sandbox)
+
+Read AGENT_BRIEF.md first: its tools, rules and final report files all apply.
+Only the mission changes.
+
+## What is on the screen
+
+Foodhubbie is a restaurant ERP. The page open in the phone's browser is the
+**restaurant admin dashboard**, served from `https://app.foodhubbie.in/demo`.
+
+This is the **public demo sandbox**: it signs itself in, the data is fake
+("Demo Dashboard" restaurant, seeded dishes, orders, chats, riders, staff), and
+it is wiped and re-seeded every night. Nothing here is a real customer.
+
+If you ever see a login screen, the demo account is:
+`demo@foodhubbie.in` / `Demo@Foodhubbie2026`.
+
+The dashboard has these areas (bottom nav on a phone, sidebar on a desktop):
+Dashboard, Orders, Kitchen, POS, Tables, Promotions, Customer APP, Customers,
+Chat (WhatsApp), Reports, Inventory, Riders, Settings.
+
+## Your mission
+
+You are a restaurant staff member who only has their phone. You have never used
+this dashboard before. Find what gets in the way of doing the daily job on a
+small screen.
+
+Walk these, in this order, and report what confused you or blocked you:
+
+1. **Dashboard** - can you read the key numbers (today's sales, orders, live
+   status) at a glance? Is anything cut off or too small?
+2. **Orders / Kitchen** - find today's orders, open one, read the items and the
+   total. Can you see which order needs attention first? Can you change an
+   order's status without a mis-tap?
+3. **POS** - add a dish to the cart, change the quantity, see the total, and
+   reach the pay/save button. The phone keyboard often covers the button that
+   confirms the action: report it if so.
+4. **Customers** - open a customer, read the profile (orders, spend, loyalty),
+   and go back.
+5. **Chat (WhatsApp)** - open a conversation, read it, and try to type a reply
+   into the composer. The button that sends the reply is the important one:
+   can you reach it with the keyboard open?
+6. **Settings** - find the customer app link and the blocked-contact list.
+
+For each area, look at the layout on YOUR device: text cut in half, a button
+under the bottom navigation bar or under the keyboard, a scroll area that
+scrolls sideways, a card wider than the screen, a floating action bar covering
+the last row, a sticky header overlapping the first row of a list.
+
+## Rules for this sandbox
+
+- **Do not sign out** and do not log in as anyone else.
+- **Do not delete** anything (no delete buttons, no "clear all", no reset).
+- Do not change settings that other visitors would notice (store name, tax
+  rates, roles, plan, wallet). If a destructive or global action is ONE TAP
+  away, that is a finding to report - describe it, do not press it.
+- Placing an order in the POS is fine: it is fake data in the sandbox.
+- If a screen shows a message like "Connection trouble - Tap to retry", report
+  it with what you tapped before it appeared.
+- Reading and searching are always fine.
+
+## What to check on every screen
+
+- Tap targets: can your finger hit the control? (the brief's accessibility
+  check prints controls under 44x44 - report them with the screen name)
+- Text: anything under ~12 CSS pixels, or clipped by an ellipsis?
+- The bottom navigation and any floating action bar: do they cover content
+  that matters?
+- Dark mode (the phone is in dark mode for some personas): is any text or
+  control hard to read?
+- Empty states and error states: does the screen explain what to do next?
+
+## Final report
+
+Write `results/<persona>/report.md` and `results/<persona>/findings.json` as
+AGENT_BRIEF.md says. Rate each issue blocker / major / minor / cosmetic, and
+quote the screenshot numbers. End with the persona's own opinion and a score
+out of 10, and one sentence on what to fix first.

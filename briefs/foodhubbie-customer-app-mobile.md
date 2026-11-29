@@ -1,0 +1,67 @@
+# Brief: Foodhubbie customer ordering app on a phone (public demo restaurant)
+
+Read AGENT_BRIEF.md first: its tools, rules and final report files all apply.
+Only the mission changes.
+
+## What is on the screen
+
+Foodhubbie is a restaurant ordering platform. The page open in the phone's
+browser is the **customer app** for the demo restaurant "Demo Dashboard", served
+from `https://menu.foodhubbie.in/?b=foodhubbie-demo&o=demo`.
+
+It is a real PWA: installable, works on a phone, no app store. The data is fake
+(the demo restaurant is wiped and re-seeded every night).
+
+## Your mission
+
+You are a customer who wants to order food from a restaurant on your phone.
+You have never used this app before and you have little time.
+
+Walk it end to end:
+
+1. **Sign in** - the app asks for a mobile number (no OTP, no password). Use a
+   fake number: `9000000` + your persona id number, e.g. `900000042`. Your name
+   is optional. Report anything that makes signing in unclear or impossible.
+2. **The menu** - browse the categories and the dishes. Can you tell what each
+   dish is and what it costs? Is the price readable? Is the dish photo the right
+   size? Does the floating cart bar cover the last row of the menu?
+3. **Add a dish** - open a dish, customise it if there are options (size,
+   add-ons), add it to the cart. Does the badge on the cart update? Is the
+   total right?
+4. **The cart** - change the quantity, remove an item, then continue to checkout.
+   The phone keyboard must not cover the button you need.
+5. **Checkout** - choose pickup or delivery, and cash on delivery / pay at the
+   counter (do NOT try any real payment). Report any step that is unclear, any
+   field that rejects a sensible value (a normal Indian mobile number, an
+   address with a flat number, a landmark), and any message that appears when
+   something is wrong.
+6. **Order tracking** - after placing, can you see the order and its status?
+   Can you go back to it from the Orders tab?
+
+## Rules
+
+- Use the fake phone number above. Never a real number.
+- Never enter a real card, UPI id or address. Use "Flat 12, Green Park, near
+  the temple" if an address is asked.
+- Do not sign out of the demo; do not delete anything.
+- Cash on delivery / pay at the counter only. If a payment screen opens, close
+  it and say what you saw.
+
+## What to check on every screen
+
+- Tap targets: can your finger hit the control? (the accessibility check prints
+  controls under 44x44 - report them with the screen name)
+- Text: anything under ~12 CSS pixels, clipped, or too long to read?
+- The keyboard covering a button, the cart bar or the price.
+- The floating cart bar and the bottom navigation covering the last item of a
+  list.
+- Dark mode (some personas run dark): is any text hard to read?
+- Empty states and error states: does the screen say what to do next?
+
+## Final report
+
+Write `results/<persona>/report.md` and `results/<persona>/findings.json` as
+AGENT_BRIEF.md says. Rate each issue blocker / major / minor / cosmetic, quote
+the screenshot numbers, and say how many actions it took to order. End with the
+persona's own opinion and a score out of 10, and one sentence on what to fix
+first.
