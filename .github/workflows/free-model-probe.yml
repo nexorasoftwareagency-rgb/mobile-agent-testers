@@ -8,11 +8,17 @@ name: Free model probe
 # screenshot or call a tool - and the agent needs BOTH (the screen is an
 # image, and every action is a tool call).
 #
-# ONE request per candidate: it carries a real PNG (built in node, not a
-# broken base64 blob) AND a tool schema, and it prints
+# ONE request per candidate: it carries a real PNG AND a tool schema, and it
+# prints
 #   PROBE <model> http=<code> kinds=[...] text=...
 # so the dispatch can pick a winner without burning a whole agent session on a
-# model that cannot see or act. 5 requests total.
+# model that cannot see or act.
+#
+# 2026-11-30: the previous 2x2 green PNG made NVIDIA's media screening reject
+# every image with 422 "media could not be screened" - a REQUEST-SHAPE problem,
+# not a quota problem. The image is now a real 256x256 picture (gradient +
+# blocks), and the candidate list is DISCOVERED from the live model catalogue
+# (`:free` + image input) instead of being hard-coded.
 
 on:
   workflow_dispatch:
@@ -29,14 +35,6 @@ jobs:
           cat > /tmp/probe.mjs <<'JS'
           import zlib from 'node:zlib';
 
-          const MODELS = [
-            'google/gemma-4-31b-it:free',
-            'google/gemma-4-26b-a4b-it:free',
-            'nvidia/nemotron-3.5-super-vl:free',
-            'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
-            'particle-ai/particle-1:free',
-          ];
-
           function crc32(buf) {
             let c, crc = 0xffffffff;
             for (let n = 0; n < buf.length; n++) {
@@ -51,16 +49,54 @@ jobs:
             const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([Buffer.from(tag), data])));
             return Buffer.concat([len, Buffer.from(tag), data, crc]);
           }
-          const raw = Buffer.from([0, 255, 0, 0, 0, 255, 0, 0]);
-          const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(2, 0); ihdr.writeUInt32BE(2, 4);
-          ihdr[8] = 8; ihdr[9] = 2;
-          const png = Buffer.concat([
-            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-            chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
-          ]);
+          // A REAL picture: 256x256 RGB, a diagonal gradient with two blocks.
+          // A 2x2 image is rejected by the providers' media screening (422
+          // "media could not be screened").
+          function makePng(w, h) {
+            const raw = Buffer.alloc(h * (1 + w * 3));
+            let p = 0;
+            for (let y = 0; y < h; y++) {
+              raw[p++] = 0;                                  // filter: none
+              for (let x = 0; x < w; x++) {
+                const inBox = (x > 30 && x < 120 && y > 30 && y < 120);
+                raw[p++] = inBox ? 240 : Math.round((x / w) * 255);
+                raw[p++] = inBox ? 40 : Math.round((y / h) * 255);
+                raw[p++] = inBox ? 40 : 120;
+              }
+            }
+            const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4);
+            ihdr[8] = 8; ihdr[9] = 2;                        // 8-bit, truecolour
+            return Buffer.concat([
+              Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+              chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
+            ]);
+          }
+          const png = makePng(256, 256);
+
+          // Discover the candidates instead of guessing them.
+          const KNOWN = [
+            'nvidia/nemotron-3.5-super-vl:free',
+            'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+            'google/gemma-4-31b-it:free',
+            'google/gemma-4-26b-a4b-it:free',
+            'particle-ai/particle-1:free',
+          ];
+          let MODELS = KNOWN.slice();
+          try {
+            const r = await fetch('https://openrouter.ai/api/v1/models', {
+              headers: { Authorization: 'Bearer ' + process.env.LLM_API_KEY },
+            });
+            const j = await r.json();
+            const free = (j.data || [])
+              .filter(m => /:free$/.test(m.id || ''))
+              .filter(m => ((m.architecture || {}).input_modalities || []).includes('image'))
+              .map(m => m.id);
+            console.log('DISCOVERED free image models: ' + JSON.stringify(free.slice(0, 12)));
+            MODELS = [...new Set([...free, ...KNOWN])].slice(0, 8);
+          } catch (e) { console.log('catalog fetch failed: ' + e.message); }
 
           const body = {
-            max_tokens: 200,
+            max_tokens: 300,
             tools: [{ name: 'get_weather', description: 'Get the weather for a city',
                       input_schema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] } }],
             messages: [{ role: 'user', content: [
