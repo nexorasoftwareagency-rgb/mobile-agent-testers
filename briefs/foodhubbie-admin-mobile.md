@@ -105,6 +105,8 @@ writes the report. Therefore:
   a blocked command still costs you a turn.
 - Call those scripts **exactly as written in AGENT_BRIEF.md** (relative paths from
   the workspace root, e.g. `python3 scripts/web/screen.py results/<persona> 01`).
+  The gesture script is a polyglot: `bash scripts/web/gesture.sh tap X Y` and
+  `python3 scripts/web/gesture.sh tap X Y` both work - whichever you write.
   If a call comes back blocked, do **not** ask for approval and do not wait: note it
   and move on with the next command. A session that waits for approval writes no report.
 - **Write the report EARLY, and write it again at the end.** After your third

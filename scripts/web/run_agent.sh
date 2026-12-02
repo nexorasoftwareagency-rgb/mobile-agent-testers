@@ -39,8 +39,12 @@ source scripts/llm_env.sh || exit 1
 # relative (`scripts/web/screen.py`), relative with a dot (`./scripts/...`) and absolute
 # (`$PWD/scripts/...`). A model that invents the absolute path used to be denied, and a denied
 # call ends the session with "we need your approval" and no report. Same scripts, same limit.
+# The gesture script answers under bash AND python3 (it is a polyglot), so both interpreters
+# are granted: a model that writes the interpreter of the neighbouring command gets the tool.
 WS="$PWD"
-ALLOWED="Bash(bash scripts/web/gesture.sh:*),Bash(bash ./scripts/web/gesture.sh:*),Bash(bash $WS/scripts/web/gesture.sh:*),Bash(python3 scripts/web/screen.py:*),Bash(python3 ./scripts/web/screen.py:*),Bash(python3 $WS/scripts/web/screen.py:*),Bash(python3 scripts/web/type.py:*),Bash(python3 ./scripts/web/type.py:*),Bash(python3 $WS/scripts/web/type.py:*),Bash(cd:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(./**),Write(./results/**),Edit(./results/**)"
+GESTURES="Bash(bash scripts/web/gesture.sh:*),Bash(bash ./scripts/web/gesture.sh:*),Bash(bash $WS/scripts/web/gesture.sh:*),Bash(python3 scripts/web/gesture.sh:*),Bash(python3 ./scripts/web/gesture.sh:*),Bash(python3 $WS/scripts/web/gesture.sh:*)"
+PYTOOLS="Bash(python3 scripts/web/screen.py:*),Bash(python3 ./scripts/web/screen.py:*),Bash(python3 $WS/scripts/web/screen.py:*),Bash(python3 scripts/web/type.py:*),Bash(python3 ./scripts/web/type.py:*),Bash(python3 $WS/scripts/web/type.py:*)"
+ALLOWED="$GESTURES,$PYTOOLS,Bash(cd:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(./**),Write(./results/**),Edit(./results/**)"
 claude -p "Read $BRIEF and personas.json, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=web URL=$WEB_URL. Device: $DEVICE, theme ${THEME:-light}${A11Y}, language $LOCALE. The site is already open in the phone's browser: use the commands of the brief directly. Report anything that does not fit this screen (cut text, off-screen buttons, content under fixed bars, sideways scrolling, broken layout)." \
   --model "${MODEL:-sonnet}" --max-turns "${MAX_TURNS:-400}" --output-format json \
   --allowedTools "$ALLOWED" \

@@ -1,7 +1,8 @@
 """Screenshot of the mobile browser page + visible elements (scripts/web/browser.py must run).
 Usage: python3 scripts/web/screen.py <dir> <NN>
 The PNG is in CSS pixels, so a position read on the image goes straight to
-`bash scripts/web/gesture.sh tap X Y`. Also prints the address, how far the page is
+`python3 scripts/web/gesture.sh tap X Y` (the same script also runs as `bash
+scripts/web/gesture.sh tap X Y`). Also prints the address, how far the page is
 scrolled, what went wrong since the previous screenshot (page errors, failed requests,
 links to blocked hosts, new tabs) and an accessibility check (controls with no name,
 touch targets under 24 CSS px)."""

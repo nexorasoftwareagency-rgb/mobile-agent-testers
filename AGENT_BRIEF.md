@@ -21,9 +21,10 @@ iOS
 Web (the site in the phone's browser)
 - See the screen: `python3 scripts/web/screen.py results/<persona> <NN>` (positions in CSS pixels).
   It also prints the address, how far the page is scrolled and what went wrong since the last one.
-- `bash scripts/web/gesture.sh tap X Y | scroll down|up | swipe X1 Y1 X2 Y2 | long-press X Y | back | enter | reload`
+- `python3 scripts/web/gesture.sh tap X Y | scroll down|up | swipe X1 Y1 X2 Y2 | long-press X Y | back | enter | reload`
+  (the same script also runs as `bash scripts/web/gesture.sh …`)
 - A drop-down list draws no picker here: the screen lists its `options`, pick one with
-  `bash scripts/web/gesture.sh choose X Y "option"`.
+  `python3 scripts/web/gesture.sh choose X Y "option"`.
 - Type: `python3 scripts/web/type.py "text"` (tap the field first).
 - A link to a blocked host is not loaded: the screen says where it would have gone. A link that
   opens a new tab brings it to the front; `back` closes it.

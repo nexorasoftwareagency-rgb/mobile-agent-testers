@@ -6,6 +6,9 @@ looks like a model problem, but it is a grant problem. The grants stay narrow: t
 same three scripts, in the relative, ./relative and absolute form.
 """
 import json
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -22,12 +25,21 @@ RUNNERS = {
 BRIEFS = ("AGENT_BRIEF.md", "briefs/foodhubbie-admin-mobile.md", "briefs/foodhubbie-customer-app-mobile.md")
 
 
+def bash_path():
+    """bash, wherever it lives (Git Bash on a Windows box, /usr/bin/bash on CI)."""
+    found = shutil.which("bash")
+    if found:
+        return found
+    for guess in (r"C:\Program Files\Git\bin\bash.exe", r"C:\Program Files\Git\usr\bin\bash.exe"):
+        if Path(guess).exists():
+            return guess
+    return None
+
+
 def grants_of(path):
-    """The allowedTools entries of a runner (its ALLOWED variable)."""
+    """The allowedTools entries of a runner (every Bash(...) it grants)."""
     text = (ROOT / path).read_text(encoding="utf-8")
-    parts = [line.split("ALLOWED=", 1)[1].strip().strip('"')
-             for line in text.splitlines() if line.strip().startswith("ALLOWED=")]
-    return " ".join(parts)
+    return " ".join(re.findall(r"Bash\([^)]*\)", text))
 
 
 class ToolGrants(unittest.TestCase):
@@ -38,6 +50,26 @@ class ToolGrants(unittest.TestCase):
             for script in scripts:
                 for form in (script, "./" + script, "$WS/" + script):
                     self.assertIn(form + ":*", allowed, f"{runner}: {form} is not granted")
+
+    def test_the_gesture_script_is_granted_under_both_interpreters(self):
+        # A model that writes the interpreter of the neighbouring command used to be denied,
+        # and a denied call ends the session with no report. The web gesture script is a
+        # polyglot, so both interpreters must be granted (the iOS one drives the simulator
+        # and stays bash-only).
+        allowed = grants_of("scripts/web/run_agent.sh")
+        for interpreter in ("bash", "python3"):
+            self.assertIn(f"{interpreter} scripts/web/gesture.sh:*", allowed)
+
+    def test_the_gesture_script_runs_under_both_interpreters(self):
+        # Same answer, same exit code, whichever interpreter the model reaches for.
+        bash = bash_path()
+        if not bash:
+            self.skipTest("bash is not on this box (the CI runner has it)")
+        for interpreter, cmd in (("bash", [bash, "scripts/web/gesture.sh", "fly"]),
+                                 ("python3", [sys.executable, "scripts/web/gesture.sh", "fly"])):
+            r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 2, f"{interpreter}: {r.stdout} {r.stderr}")
+            self.assertIn("unknown gesture: fly", r.stdout)
 
     def test_the_runner_passes_that_list_to_claude(self):
         for runner in RUNNERS:
@@ -58,6 +90,16 @@ class ToolGrants(unittest.TestCase):
             text = (ROOT / brief).read_text(encoding="utf-8")
             self.assertIn("approval", text, brief)
             self.assertIn("blocked", text, brief)
+
+    def test_the_briefs_name_both_interpreters_for_the_gesture(self):
+        # The model picked the interpreter of the neighbouring command and was denied;
+        # the script now answers under both, and the briefs must say so.
+        for brief in BRIEFS:
+            text = (ROOT / brief).read_text(encoding="utf-8")
+            if "gesture.sh" not in text:
+                continue
+            self.assertIn("bash scripts/web/gesture.sh", text, brief)
+            self.assertIn("python3 scripts/web/gesture.sh", text, brief)
 
 
 class Status(unittest.TestCase):

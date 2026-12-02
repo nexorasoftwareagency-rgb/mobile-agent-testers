@@ -4,11 +4,10 @@
 #   gesture.sh choose X Y "option" (a drop-down list) | back (closes a tab the site opened) | enter | reload | url URL
 # Android phones (Chromium) get real touch events. On iPhones (WebKit) scroll and swipe move
 # what a finger would move, with script, and a long press is a pointer held down.
-set -euo pipefail
-case "${1:-}" in
-  tap|long-press|swipe|scroll|choose|back|enter|reload|url) ;;
-  *) echo "unknown gesture: ${1:-}"; exit 2 ;;
-esac
-python3 "$(dirname "$0")/browser.py" "$@"
-sleep 1
-echo "done: $*"
+#
+# It runs under `bash gesture.sh …` AND `python3 gesture.sh …`. A model that writes the
+# interpreter of the neighbouring command used to be denied, and a denied call ends the
+# session with no report - so the tool answers either way. The line below is a command for
+# bash and a string for python; the work itself is in gesture_body.py.
+''''exec sh -c 'for p in python3 python; do if command -v "$p" >/dev/null 2>&1 && "$p" -c "import sys" >/dev/null 2>&1; then s=$1; shift; exec "$p" -- "$s" "$@"; fi; done; echo "no working python3 on PATH" >&2; exit 49' sh "$0" "$@" # '''
+import gesture_body
