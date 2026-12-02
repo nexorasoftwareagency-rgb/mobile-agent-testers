@@ -35,9 +35,15 @@ fi
 # (page text, console errors), so its file tools stay in this checkout: read here, write only under results/.
 # shellcheck disable=SC1091  # sourced from the repo root, like the phone scripts
 source scripts/llm_env.sh || exit 1
+# The tool grants cover the three scripts of the brief in EVERY form a model writes them:
+# relative (`scripts/web/screen.py`), relative with a dot (`./scripts/...`) and absolute
+# (`$PWD/scripts/...`). A model that invents the absolute path used to be denied, and a denied
+# call ends the session with "we need your approval" and no report. Same scripts, same limit.
+WS="$PWD"
+ALLOWED="Bash(bash scripts/web/gesture.sh:*),Bash(bash ./scripts/web/gesture.sh:*),Bash(bash $WS/scripts/web/gesture.sh:*),Bash(python3 scripts/web/screen.py:*),Bash(python3 ./scripts/web/screen.py:*),Bash(python3 $WS/scripts/web/screen.py:*),Bash(python3 scripts/web/type.py:*),Bash(python3 ./scripts/web/type.py:*),Bash(python3 $WS/scripts/web/type.py:*),Bash(cd:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(./**),Write(./results/**),Edit(./results/**)"
 claude -p "Read $BRIEF and personas.json, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=web URL=$WEB_URL. Device: $DEVICE, theme ${THEME:-light}${A11Y}, language $LOCALE. The site is already open in the phone's browser: use the commands of the brief directly. Report anything that does not fit this screen (cut text, off-screen buttons, content under fixed bars, sideways scrolling, broken layout)." \
   --model "${MODEL:-sonnet}" --max-turns "${MAX_TURNS:-400}" --output-format json \
-  --allowedTools "Bash(bash scripts/web/gesture.sh:*),Bash(python3 scripts/web/screen.py:*),Bash(python3 scripts/web/type.py:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(./**),Write(./results/**),Edit(./results/**)" \
+  --allowedTools "$ALLOWED" \
   > results/agent-output.json 2> results/agent-errors.txt
 CODE=$?
 python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true

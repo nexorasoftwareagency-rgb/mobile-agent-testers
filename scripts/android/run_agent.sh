@@ -100,7 +100,10 @@ export ECR_REAL_ADB
 # The app under test writes the text this agent reads, so a tool grant is a trust boundary.
 # Read is the files the briefs name (not the workspace: .git/config holds a token), writes stay
 # in results/. No `cat`: Read covers the same files.
-ALLOWED="Bash(adb:*),Bash(python3 scripts/android/screen.py:*),Bash(python3 scripts/android/type.py:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(AGENT_BRIEF.md),Read(briefs/**),Read(personas.json),Read(bug_report.md),Read(results/**),Write(./results/**),Edit(./results/**)"
+# The scripts are granted in every form a model writes them (relative, ./relative, absolute):
+# a denied call ends the session with "we need your approval" and no report.
+WS="$PWD"
+ALLOWED="Bash(adb:*),Bash(python3 scripts/android/screen.py:*),Bash(python3 ./scripts/android/screen.py:*),Bash(python3 $WS/scripts/android/screen.py:*),Bash(python3 scripts/android/type.py:*),Bash(python3 ./scripts/android/type.py:*),Bash(python3 $WS/scripts/android/type.py:*),Bash(cd:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(AGENT_BRIEF.md),Read(briefs/**),Read(personas.json),Read(bug_report.md),Read(results/**),Write(./results/**),Edit(./results/**)"
 SETTINGS="Device: ${DEVICE}, font scale x${FONT_SCALE:-1.0}, theme ${THEME:-light}${A11Y}, language $LOCALE."
 CODE=0
 case "${MAP:-none}" in

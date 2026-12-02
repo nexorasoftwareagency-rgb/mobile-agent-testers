@@ -33,6 +33,9 @@ PROBLEMS = {
                    "Requests were refused for too long (429). Run fewer personas at once."),
     "overloaded": ("warning", "stopped because the model API was overloaded",
                    "The API answered 529 for too long. Run it again later."),
+    "tool_denied": ("error", "a tool call was blocked",
+                    "The agent ran a command the allowlist does not permit and asked for approval, so it "
+                    "stopped with no report. Use the exact command form of AGENT_BRIEF.md (relative paths)."),
     "no_output": ("error", "produced no output",
                   "Claude Code wrote no result: see results/agent-errors.txt in the decrypted results."),
     "error": ("warning", "stopped on an error",
@@ -62,10 +65,21 @@ def classify(output_path, errors_path):
         for key in ("num_turns", "total_cost_usd"):
             if isinstance(data.get(key), (int, float)) and not isinstance(data.get(key), bool):
                 details[key] = data[key]
+        # A blocked tool call is the agent's own report of a permission denial: it asked for
+        # approval instead of retrying, so the session ended with nothing written. Name it.
+        denials = data.get("permission_denials")
+        if isinstance(denials, list) and denials:
+            details["denied"] = len(denials)
+            first = denials[0]
+            command = (first or {}).get("tool_input", {}).get("command") if isinstance(first, dict) else None
+            if command:
+                details["denied_command"] = str(command)[:120]
         if data.get("subtype") == "success" and not data.get("is_error"):
             return "finished", details
         if data.get("subtype") == "error_max_turns":
             return "max_turns", details
+        if details.get("denied"):
+            return "tool_denied", details
     text = ((data.get("result") or "") if isinstance(data, dict) else raw) + "\n" + errors
     for status, pattern in PATTERNS:
         if re.search(pattern, str(text), re.I):
@@ -81,6 +95,11 @@ def describe(status, details):
         parts.append(f"{details['num_turns']} turns")
     if "total_cost_usd" in details:
         parts.append(f"${details['total_cost_usd']:.2f}")
+    if details.get("denied"):
+        denied = f"{details['denied']} blocked tool call(s)"
+        if details.get("denied_command"):
+            denied += f": {details['denied_command']}"
+        parts.append(denied)
     label = {"finished": "finished", "max_turns": "used all its turns"}.get(status) or PROBLEMS[status][1]
     return label + (f" ({', '.join(parts)})" if parts else "")
 

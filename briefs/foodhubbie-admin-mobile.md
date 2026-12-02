@@ -103,6 +103,10 @@ writes the report. Therefore:
 - Do not run any other shell command. Only the scripts named in this brief work
   (`screen.py`, `gesture.sh`, `type.py`). Every other command is blocked, and
   a blocked command still costs you a turn.
+- Call those scripts **exactly as written in AGENT_BRIEF.md** (relative paths from
+  the workspace root, e.g. `python3 scripts/web/screen.py results/<persona> 01`).
+  If a call comes back blocked, do **not** ask for approval and do not wait: note it
+  and move on with the next command. A session that waits for approval writes no report.
 - **Write the report EARLY, and write it again at the end.** After your third
   screenshot, write `results/<persona>/report.md` and
   `results/<persona>/findings.json` with what you have seen so far - short is

@@ -30,6 +30,9 @@ Web (the site in the phone's browser)
 
 ## Rules
 - Take a screenshot after EVERY action and look at it before the next one. Number them in order.
+- Call the commands **exactly as written above** (relative paths, from the workspace root).
+  If a command comes back as blocked, do **not** ask anyone for approval and do not wait:
+  write it down and continue with the next command. A blocked call still costs you a turn.
 - Never clear app data or reinstall. Never use a real e-mail: use the test address pattern
   given in your persona (`email`), or `success+<persona>@simulator.amazonses.com`.
 - A blocked step is a finding, not the end of the test. Write it down, then try what a
